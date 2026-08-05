@@ -1,0 +1,54 @@
+# 🎨 Kepiter Frontend Integration Guide
+
+## 1. Core Data Models (Matching Backend Enums)
+Ensure your Figma components use these states to avoid mapping issues:
+
+*   **Transaction Types**: `INCOME` (Green/Positive) or `EXPENSE` (Red/Negative).
+*   **Transaction Sources**: `MANUAL`, `AI_TEXT`, `AI_IMAGE` (with OCR), [OCR](cci:1://file:///d:/Kepiter/Kepiter/kepiter-brain/src/tools/ocr-processor.ts:2:0-34:1).
+*   **Invoice Status**: `PENDING`, `PROCESSING` (Loading stated), `PARSED` (Success state), `FAILED` (Error state).
+*   **Chat Roles**: `USER`, `ASSISTANT`, `SYSTEM` (Status messages).
+
+## 2. Key Pages & Components to Design
+
+### a. Dashboard (Stats Focus)
+Your backend provides specialized stats for:
+- **Trend Chart**: Line chart showing `income`, `expense`, and `balance` over time (Daily/Weekly/Monthly).
+- **Category Breakdown**: Pie or Donut chart showing spending by category.
+- **Monthly Comparison**: Progress bars or "Percent Change" labels (e.g., "+15% vs last month").
+- **Recent Activity**: List of the latest 10 transactions with category icons.
+
+### b. AI Financial Assistant (Chat Panel)
+- **Floating or Sidebar Chat**: Design a message history with support for markdown formatting in AI replies.
+- **Contextual Actions**: The AI returns `suggestedActions` (e.g., "See monthly report", "Add this to history"). Design these as clickable chips/buttons in the chat.
+
+### c. Invoice Management (OCR/AI Upload)
+- **Drag-and-Drop Area**: For uploading images (`JPEG`, `PNG`, `WebP`, `HEIC`).
+- **Processing State**: A loading animation during AI extraction.
+- **Review Screen**: Since AI extraction can be ~95% accurate, the UI should allow users to **verify and edit** the extracted `amount`, [date](cci:1://file:///d:/Kepiter/Kepiter/kepiter-api/src/controllers/transaction.controller.ts:61:2-79:3), and `category` before final saving.
+
+### d. Cost Prediction Section
+- **Forecast View**: A separate tab or card showing predicted amounts for next month (e.g., "Predicted Electricity: 1.2M VND").
+- **Confidence Badge**: The backend returns a `confidence` score (0.0 to 1.0). Design badges like "High Confidence" or "Low Confidence (Needs more data)".
+
+### e. Category System
+- **Predefined Icons**: I've seeded default categories (Salary, Food, Electricity, etc.) with specific emoji icons and hex colors. Design your UI to handle an **Icon + Color** per category.
+
+## 3. Interaction & States
+
+*   **Authentication**: Bearer Token flow. Design a standard [login](cci:1://file:///d:/Kepiter/Kepiter/kepiter-api/src/services/auth.service.ts:47:2-70:3) and [register](cci:1://file:///d:/Kepiter/Kepiter/kepiter-api/src/services/auth.service.ts:9:2-45:3) flow with error states for "Invalid Credentials" or "Email Taken".
+*   **Filters**: Design a sophisticated filter bar for the Transactions list:
+    - Search by Keyword (Description/Notes).
+    - Date Range picker.
+    - Category multi-select.
+    - Amount range slider.
+*   **Currency**: The backend defaults to `VND`, but it supports any string. Design with `VND` as the primary but allow for `USD` toggle if needed.
+
+## 4. API Endpoints Reference
+| Endpoint Group | Purpose |
+| :--- | :--- |
+| `/api/auth` | User sessions and profiling |
+| `/api/transactions` | Full CRUD for money movement |
+| `/api/stats` | Raw data for all charts and cards |
+| `/api/invoices` | Image/Text parsing history |
+| `/api/ai/chat` | The brain for analysis |
+| `/api/ai/predictions` | Future cost forecasting |

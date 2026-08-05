@@ -1,0 +1,12 @@
+
+I've created a Frontend Integration Guide to help your Figma design align with the API's capabilities.
+
+Since the app name is Kepiter, consider a Modern Financial / "Glassmorphism" aesthetic:
+
+Backgrounds: Dark mode base with subtle glowing orbs.
+Accent Colors: Primary #6366f1 (Indigo) matches the default category color.
+Typography: Inter or Outfit fonts are recommended for a premium "FinTech" look.
+I've already created all the shared types in 
+
+kepiter-shared/src/types/index.ts
+. You or your frontend team can import these directly to ensure perfectly synchronized data.

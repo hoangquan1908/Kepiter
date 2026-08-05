@@ -1,0 +1,171 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  name      String
+  avatar    String?
+  currency  String   @default("VND")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  transactions Transaction[]
+  categories   Category[]
+  invoices     Invoice[]
+  predictions  Prediction[]
+  chatMessages ChatMessage[]
+  budgets      Budget[]
+
+  @@map("users")
+}
+
+model Category {
+  id        String       @id @default(cuid())
+  name      String
+  icon      String       @default("📦")
+  color     String       @default("#6366f1")
+  type      CategoryType @default(BOTH)
+  isDefault Boolean      @default(false)
+  userId    String?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  user         User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@unique([name, userId])
+  @@map("categories")
+}
+
+enum CategoryType {
+  INCOME
+  EXPENSE
+  BOTH
+}
+
+model Transaction {
+  id          String            @id @default(cuid())
+  userId      String
+  type        TransactionType
+  amount      Float
+  currency    String            @default("VND")
+  description String
+  note        String?
+  categoryId  String
+  date        DateTime
+  source      TransactionSource @default(MANUAL)
+  metadata    Json?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category  @relation(fields: [categoryId], references: [id])
+  invoice  Invoice?
+
+  @@index([userId, date])
+  @@index([userId, type])
+  @@index([userId, categoryId])
+  @@map("transactions")
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+}
+
+enum TransactionSource {
+  MANUAL
+  AI_TEXT
+  AI_IMAGE
+  OCR
+}
+
+model Invoice {
+  id            String        @id @default(cuid())
+  userId        String
+  imageUrl      String?
+  cloudinaryId  String?
+  rawText       String?
+  parsedData    Json?
+  status        InvoiceStatus @default(PENDING)
+  transactionId String?       @unique
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@map("invoices")
+}
+
+enum InvoiceStatus {
+  PENDING
+  PROCESSING
+  PARSED
+  FAILED
+}
+
+model Prediction {
+  id             String   @id @default(cuid())
+  userId         String
+  category       String
+  predictedAmount Float
+  period         String
+  periodLabel    String
+  confidence     Float    @default(0.5)
+  basedOnMonths  Int      @default(3)
+  reasoning      String?
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("predictions")
+}
+
+model ChatMessage {
+  id             String   @id @default(cuid())
+  userId         String
+  conversationId String   @default(cuid())
+  role           ChatRole
+  content        String
+  metadata       Json?
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, conversationId])
+  @@map("chat_messages")
+}
+
+enum ChatRole {
+  USER
+  ASSISTANT
+  SYSTEM
+}
+
+model Budget {
+  id         String          @id @default(cuid())
+  userId     String
+  category   String
+  amount     Float
+  period     String
+  startDate  DateTime
+  endDate    DateTime?
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("budgets")
+}

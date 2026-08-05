@@ -1,0 +1,101 @@
+1. Hệ thống thiết kế (Design System & Thẩm mỹ)
+Phong cách chung: Giao diện tài chính hiện đại mang phong cách "Glassmorphism" (hiệu ứng kính mờ) cao cấp
+.
+Màu nền (Background): Sử dụng nền tối (Dark mode base) kết hợp với các hiệu ứng khối sáng mờ (subtle glowing orbs)
+.
+Màu nhấn (Accent Colors): Màu chủ đạo là Indigo (#6366f1), đồng thời là màu mặc định của các danh mục
+.
+Màu sắc quy định:
+Thu nhập (Income): Xanh lá cây (Tích cực/Số dương)
+.
+Chi tiêu (Expense): Đỏ (Tiêu cực/Số âm)
+.
+Typography: Sử dụng phông chữ Inter hoặc Outfit để mang lại cảm giác "FinTech" cao cấp, chuyên nghiệp
+.
+Nền tảng & Framework: Ưu tiên thiết kế Mobile-first (tối ưu cho di động), hỗ trợ PWA, sử dụng Tailwind CSS và thư viện Shadcn/ui
+.
+2. Các trạng thái thành phần (Component States)
+Hệ thống UI cần đảm bảo các trạng thái sau để khớp với Backend:
+Trạng thái trích xuất hóa đơn (Invoice Status): PENDING (chờ), PROCESSING (đang tải/xử lý), PARSED (thành công), FAILED (lỗi)
+.
+Trạng thái nguồn giao dịch (Transaction Sources): MANUAL (thủ công), AI_TEXT (nhập chữ cho AI), AI_IMAGE (hình ảnh OCR), OCR
+.
+Vai trò trong Chat (Chat Roles): USER (người dùng), ASSISTANT (AI), SYSTEM (tin nhắn hệ thống)
+.
+3. Chi tiết các màn hình (Screen Specifications)
+Hệ thống bao gồm 12 màn hình chính dành cho người dùng
+:
+3.1. Đăng nhập / Đăng ký (Sign In / Register)
+Chức năng: Landing page cho người dùng chưa đăng nhập
+.
+Giao diện: Bao gồm form điền Email và Mật khẩu, kèm liên kết chuyển đổi giữa Đăng nhập và Đăng ký
+.
+Trạng thái lỗi: Hiển thị thông báo rõ ràng như "Thông tin không hợp lệ" (Invalid Credentials) hoặc "Email đã được sử dụng" (Email Taken)
+.
+3.2. Bảng điều khiển (Dashboard)
+Đây là màn hình chính sau khi đăng nhập, tập trung vào số liệu
+:
+Biểu đồ xu hướng (Trend Chart): Biểu đồ đường (Line chart) hiển thị thu nhập, chi tiêu và số dư theo thời gian (Ngày/Tuần/Tháng)
+.
+Phân bổ danh mục (Category Breakdown): Biểu đồ tròn (Pie/Donut chart) hiển thị chi tiêu theo danh mục
+.
+So sánh hàng tháng: Thanh tiến trình hoặc nhãn phần trăm (ví dụ: "+15% so với tháng trước")
+.
+Cảnh báo & Dự đoán: Thẻ tóm tắt hàng tháng bằng AI, banner cảnh báo chi tiêu bất thường (anomaly alert), và các thẻ dự đoán chi phí (điện, nước, xăng) cho tháng tới
+.
+Hoạt động gần đây: Danh sách 10 giao dịch mới nhất kèm biểu tượng danh mục
+.
+3.3. Thêm giao dịch - Nhập văn bản (Add Transaction - Text)
+Thành phần: Nút chuyển đổi (Toggle) Thu nhập/Chi tiêu, ô nhập mô tả, trường nhập số tiền (>0 VND), bộ chọn danh mục, bộ chọn ngày
+.
+Tương tác AI: Khi người dùng nhập mô tả, hệ thống sẽ chờ 1 giây (debounce) và hiển thị một "chip" (thẻ nhỏ) gợi ý danh mục từ AI. Người dùng có thể nhấn vào để chọn hoặc tự chọn thủ công
+.
+3.4. Thêm giao dịch - Tải hóa đơn (Add Transaction - Bill Upload)
+Khu vực tải lên: Vùng kéo-thả (Drag-and-Drop) hoặc nút chụp ảnh/chọn tệp (hỗ trợ JPG, PNG, WebP, PDF dưới 10MB)
+.
+Trạng thái xử lý: Hiển thị hiệu ứng tải (loading animation) trong quá trình AI đọc dữ liệu
+.
+Màn hình xác nhận (Review Screen): Hiển thị thẻ xem trước dữ liệu được trích xuất (loại hóa đơn, nhà cung cấp, kỳ cước, số tiền, ngày hạn)
+.
+Cảnh báo độ tin cậy: Các trường dữ liệu AI trích xuất có độ tin cậy < 70% sẽ bị bôi vàng (amber highlight) và bắt buộc người dùng phải kiểm tra/chỉnh sửa lại trước khi lưu
+.
+3.5. Lịch sử giao dịch (Transaction History & Detail)
+Danh sách: Phân trang (20 mục/trang), sắp xếp theo ngày. Mỗi dòng hiển thị: dấu chấm màu danh mục, mô tả, ngày tháng, số tiền (có màu xanh/đỏ) và ảnh thu nhỏ (thumbnail) của hóa đơn nếu có
+.
+Chi tiết giao dịch: Mở ra khi nhấn vào một dòng (không tải lại toàn trang). Hiển thị toàn bộ thông tin, hình ảnh hóa đơn gốc lớn hơn và các nút hành động: Chỉnh sửa (Edit) / Xóa (Delete)
+.
+3.6. Bảng thống kê mở rộng (Statistics - Charts)
+Bộ lọc thời gian: Nút chọn Ngày/Tuần/Tháng/Tùy chỉnh khoảng thời gian
+.
+Biểu đồ chi tiết: Biểu đồ cột (Income vs. Expense), biểu đồ tròn danh mục, biểu đồ đường chi tiêu ngày/tuần, và đặc biệt là đường xu hướng dự báo chi phí trong 6 tháng tới
+.
+3.7. AI Insights (Phân tích chuyên sâu)
+Nội dung hiển thị: Báo cáo xu hướng chi tiêu bằng ngôn ngữ tự nhiên, cảnh báo bất thường, tóm tắt tài chính tháng và các đề xuất tiết kiệm chi tiêu
+. Màn hình này tự động làm mới khi có giao dịch mới
+.
+3.8. Trợ lý AI (AI Chat)
+Giao diện: Có thể là bảng điều khiển nổi (Floating), Sidebar hoặc toàn màn hình (Full-screen)
+.
+Thành phần: Khung chat hỗ trợ định dạng markdown, ô nhập liệu văn bản (tối đa 500 ký tự)
+.
+Tương tác: AI trả lời kèm các liên kết (links) trỏ thẳng đến giao dịch hoặc biểu đồ liên quan. Các hành động gợi ý (Suggested Actions) được thiết kế dạng nút bấm/chip (ví dụ: "Xem báo cáo tháng")
+.
+3.9. Tìm kiếm & Bộ lọc (Search & Filter)
+Thanh tìm kiếm: Tìm kiếm theo từ khóa (Mô tả/Ghi chú)
+.
+Bộ lọc nâng cao: Chọn khoảng thời gian (Date Range picker), chọn nhiều danh mục (multi-select), thanh trượt chọn khoảng tiền (Amount range slider), và phân loại thu/chi
+.
+Hiển thị: Các bộ lọc đang kích hoạt sẽ hiển thị dưới dạng các thẻ (tags) có thể nhấn dấu "X" để xóa nhanh. Nếu không có kết quả, hiển thị hình ảnh minh họa (Empty state) "Không tìm thấy giao dịch"
+.
+3.10. Quản lý Danh mục (Categories)
+Thành phần: Danh sách danh mục mặc định và tùy chỉnh. Mỗi danh mục bao gồm: Biểu tượng (Icon) + Màu sắc (Hex color), Tên, số lượng giao dịch
+.
+Hành động: Nút Thêm danh mục mới, nút Sửa/Xóa. Các danh mục đã có giao dịch phát sinh sẽ bị ẩn hoặc vô hiệu hóa nút Xóa
+.
+3.11. Cài đặt / Hồ sơ (Settings / Profile)
+Thành phần: Thẻ hồ sơ (Tên hiển thị, Email, Ảnh đại diện - Avatar), Form thay đổi mật khẩu và Nút Đăng xuất (Sign Out)
+.
+
+--------------------------------------------------------------------------------
+Lưu ý cho đội ngũ Frontend: Mặc định tiền tệ hiển thị là VND, nhưng giao diện nên được thiết kế linh hoạt để hỗ trợ chuỗi văn bản (string) hoặc có nút gạt (toggle) sang USD nếu cần trong tương lai
+.

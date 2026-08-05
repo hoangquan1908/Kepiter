@@ -1,0 +1,37 @@
+services:
+  # Web Service
+  - type: web
+    name: kepiter-web
+    env: node
+    buildCommand: npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NEXT_PUBLIC_API_URL
+        sync: false
+      - key: NEXT_PUBLIC_BRAIN_URL
+        sync: false
+    buildFilter:
+      paths:
+        - src/**
+        - public/**
+        - package.json
+        - package-lock.json
+        - next.config.js
+        - tailwind.config.js
+        - tsconfig.json
+        - postcss.config.js
+
+# Static Site Alternative (if needed)
+#  - type: static
+#    name: kepiter-web-static
+#    buildCommand: npm run build && npm run export
+#    publishPath: out
+#    envVars:
+#      - key: NODE_ENV
+#        value: production
+#      - key: NEXT_PUBLIC_API_URL
+#        sync: false
+#      - key: NEXT_PUBLIC_BRAIN_URL
+#        sync: false

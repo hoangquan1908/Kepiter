@@ -1,0 +1,79 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: #0a0b1e;
+    --foreground: #e4e4f0;
+    --card: rgba(17, 24, 39, 0.7);
+    --card-foreground: #e4e4f0;
+    --popover: rgba(17, 24, 39, 0.95);
+    --popover-foreground: #e4e4f0;
+
+    --primary: #6366f1;
+    --primary-foreground: #ffffff;
+    --secondary: rgba(99, 102, 241, 0.1);
+    --secondary-foreground: #a5b4fc;
+
+    --muted: rgba(71, 85, 105, 0.3);
+    --muted-foreground: #94a3b8;
+    --accent: #6366f1;
+    --accent-foreground: #ffffff;
+
+    --income: #10b981;
+    --income-foreground: #d1fae5;
+    --expense: #ef4444;
+    --expense-foreground: #fee2e2;
+
+    --destructive: #ef4444;
+    --destructive-foreground: #ffffff;
+    --border: rgba(99, 102, 241, 0.2);
+    --input: rgba(99, 102, 241, 0.1);
+    --input-background: rgba(30, 41, 59, 0.5);
+    --switch-background: rgba(71, 85, 105, 0.5);
+
+    --ring: #6366f1;
+    --radius: 1rem;
+
+    --glass-bg: rgba(17, 24, 39, 0.7);
+    --glass-border: rgba(99, 102, 241, 0.3);
+  }
+
+  .dark {
+    --background: #0a0b1e;
+    --foreground: #e4e4f0;
+    --card: rgba(17, 24, 39, 0.7);
+    --card-foreground: #e4e4f0;
+    --popover: rgba(17, 24, 39, 0.95);
+    --popover-foreground: #e4e4f0;
+    --primary: #6366f1;
+    --primary-foreground: #ffffff;
+    --secondary: rgba(99, 102, 241, 0.1);
+    --secondary-foreground: #a5b4fc;
+    --muted: rgba(71, 85, 105, 0.3);
+    --muted-foreground: #94a3b8;
+    --accent: #6366f1;
+    --accent-foreground: #ffffff;
+    --income: #10b981;
+    --income-foreground: #d1fae5;
+    --expense: #ef4444;
+    --expense-foreground: #fee2e2;
+    --destructive: #ef4444;
+    --destructive-foreground: #ffffff;
+    --border: rgba(99, 102, 241, 0.2);
+    --input: rgba(99, 102, 241, 0.1);
+    --input-background: rgba(30, 41, 59, 0.5);
+    --ring: #6366f1;
+    --glass-bg: rgba(17, 24, 39, 0.7);
+    --glass-border: rgba(99, 102, 241, 0.3);
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+  }
+}

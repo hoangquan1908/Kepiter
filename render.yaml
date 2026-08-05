@@ -1,0 +1,85 @@
+services:
+  # 1. Kepiter API (Express + Prisma)
+  - type: web
+    name: kepiter-api
+    runtime: node
+    plan: free
+    rootDir: kepiter-api
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: 20
+      - key: PORT
+        value: 4000
+      - key: DATABASE_URL
+        sync: false 
+      - key: JWT_SECRET
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: BRAIN_SERVICE_URL
+        fromService:
+          type: web
+          name: kepiter-brain
+          property: host
+      - key: BRAIN_MCP_URL
+        value: ${KEPITER_MCP_HOST}/sse
+
+  # 2. Kepiter Brain (REST AI Service)
+  - type: web
+    name: kepiter-brain
+    runtime: node
+    plan: free
+    rootDir: kepiter-brain
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: 20
+      - key: PORT
+        value: 4001
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+
+  # 3. Kepiter MCP Server (SSE)
+  - type: web
+    name: kepiter-mcp
+    runtime: node
+    plan: free
+    rootDir: kepiter-brain
+    buildCommand: npm install && npm run build
+    startCommand: npm run start:mcp
+    envVars:
+      - key: NODE_VERSION
+        value: 20
+      - key: PORT
+        value: 3001
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+
+  # 4. Kepiter Web (Next.js)
+  - type: web
+    name: kepiter-web
+    runtime: node
+    plan: free
+    rootDir: kepiter-web
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: 20
+      - key: NEXT_PUBLIC_API_URL
+        fromService:
+          type: web
+          name: kepiter-api
+          property: host
+      - key: NEXT_PUBLIC_BRAIN_URL
+        fromService:
+          type: web
+          name: kepiter-brain
+          property: host
