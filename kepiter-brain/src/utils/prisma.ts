@@ -17,7 +17,18 @@ export const getPrisma = () => {
       }
     }
 
-    const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+    // Parse URL manually to handle usernames with dots (Supabase pooler)
+    const dbUrl = new URL(process.env.DATABASE_URL!);
+    const pool = new pg.Pool({
+      host: dbUrl.hostname,
+      port: parseInt(dbUrl.port) || 5432,
+      database: dbUrl.pathname.replace('/', ''),
+      user: decodeURIComponent(dbUrl.username),
+      password: decodeURIComponent(dbUrl.password),
+      ssl: { rejectUnauthorized: false },
+      max: 10,
+    });
+
     const adapter = new PrismaPg(pool);
 
     globalForPrisma.prisma = new PrismaClient({
