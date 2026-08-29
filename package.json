@@ -1,5 +1,15 @@
 {
+  "name": "kepiter-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "npm --prefix kepiter-web run dev",
+    "dev:web": "npm --prefix kepiter-web run dev",
+    "dev:api": "npm --prefix kepiter-api run dev",
+    "dev:brain": "npm --prefix kepiter-brain run dev"
+  },
   "devDependencies": {
     "@types/node": "^25.5.0"
   }
 }
+
