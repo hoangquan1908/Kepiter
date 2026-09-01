@@ -1,7 +1,6 @@
 import prisma from "../utils/prisma";
 import { GoogleGenerativeAI, SchemaType } from "@google/generative-ai";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
+import { executeAiTool } from "./ai-tools";
 import dotenv from "dotenv";
 
 dotenv.config();
@@ -14,34 +13,6 @@ export interface BrainResponse {
 
 export class AIService {
   private static genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
-  private static brainMcpUrl = 
-    process.env.BRAIN_MCP_URL && !process.env.BRAIN_MCP_URL.includes("${") 
-      ? process.env.BRAIN_MCP_URL 
-      : (process.env.BRAIN_MCP_HOST ? `https://${process.env.BRAIN_MCP_HOST}/sse` : `${process.env.BRAIN_SERVICE_URL || "http://localhost:4001"}/sse`);
-
-  private static mcpClient: Client | null = null;
-
-  /**
-   * Initialize MCP Client connection
-   */
-  private static async getMcpClient() {
-    if (this.mcpClient) return this.mcpClient;
-
-    let baseUrl = this.brainMcpUrl;
-    if (!baseUrl.endsWith("/sse")) {
-      baseUrl = baseUrl.endsWith("/") ? `${baseUrl}sse` : `${baseUrl}/sse`;
-    }
-
-    console.log(`Connecting to MCP at: ${baseUrl}`);
-    const transport = new SSEClientTransport(new URL(baseUrl));
-    this.mcpClient = new Client(
-      { name: "kepiter-api-client", version: "1.0.0" },
-      { capabilities: {} }
-    );
-
-    await this.mcpClient.connect(transport);
-    return this.mcpClient;
-  }
 
   /**
    * Main Chat Orchestrator (Pattern A)
@@ -119,36 +90,17 @@ Cực kỳ quan trọng:
       let call = response.functionCalls()?.[0];
       
       while (call) {
-        const mcp = await this.getMcpClient();
         console.log(`🛠️ AI calling tool: ${call.name}`);
 
         const toolArgs: any = { ...call.args, userId };
-        
+
         // Ensure amount is a number (Fix 422)
         if (toolArgs.amount) {
           toolArgs.amount = Number(toolArgs.amount);
         }
-        
-        let toolResult;
-        try {
-          toolResult = await mcp.callTool({
-            name: call.name,
-            arguments: toolArgs as any
-          }, undefined, { timeout: 30000 });
-        } catch (error: any) {
-          console.warn(`[MCP Retry] Connection failed: ${error.message}. Reconnecting...`);
-          if (this.mcpClient) {
-            try { await this.mcpClient.close(); } catch(e) {}
-          }
-          this.mcpClient = null;
-          const retryMcp = await this.getMcpClient();
-          toolResult = await retryMcp.callTool({
-            name: call.name,
-            arguments: toolArgs as any
-          }, undefined, { timeout: 30000 });
-        }
 
-        const content = (toolResult as any).content?.[0]?.text || JSON.stringify(toolResult);
+        // Công cụ chạy ngay trong tiến trình này, không qua MCP nữa.
+        const content = await executeAiTool(call.name, toolArgs);
         
         result = await chatSession.sendMessage([{
           functionResponse: {

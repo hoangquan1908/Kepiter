@@ -10,23 +10,35 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 20
+      - key: NODE_ENV
+        value: production
       - key: PORT
         value: 4000
       - key: DATABASE_URL
-        sync: false 
+        sync: false
       - key: JWT_SECRET
         generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 7d
       - key: GEMINI_API_KEY
         sync: false
+      # Domain của frontend trên Vercel. Code chỉ nhận MỘT origin duy nhất.
+      - key: CORS_ORIGIN
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      # Ghi URL đầy đủ: `fromService … property: host` chỉ trả tên miền trần,
+      # thiếu "https://" nên axios/fetch phía API sẽ gọi sai.
       - key: BRAIN_SERVICE_URL
-        fromService:
-          type: web
-          name: kepiter-brain
-          property: host
+        value: https://kepiter-brain.onrender.com
       - key: BRAIN_MCP_URL
-        value: ${KEPITER_MCP_HOST}/sse
+        value: https://kepiter-mcp.onrender.com/sse
 
-  # 2. Kepiter Brain (REST AI Service)
+  # 2. Kepiter Brain (REST AI Service: parse-text, parse-image, predict)
   - type: web
     name: kepiter-brain
     runtime: node
@@ -37,14 +49,18 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 20
+      - key: NODE_ENV
+        value: production
       - key: PORT
         value: 4001
       - key: GEMINI_API_KEY
         sync: false
       - key: DATABASE_URL
         sync: false
+      - key: API_SERVICE_URL
+        value: https://kepiter-api.onrender.com
 
-  # 3. Kepiter MCP Server (SSE)
+  # 3. Kepiter MCP Server (SSE — công cụ cho AI đọc dữ liệu)
   - type: web
     name: kepiter-mcp
     runtime: node
@@ -55,6 +71,8 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 20
+      - key: NODE_ENV
+        value: production
       - key: PORT
         value: 3001
       - key: GEMINI_API_KEY
@@ -62,24 +80,20 @@ services:
       - key: DATABASE_URL
         sync: false
 
-  # 4. Kepiter Web (Next.js)
-  - type: web
-    name: kepiter-web
-    runtime: node
-    plan: free
-    rootDir: kepiter-web
-    buildCommand: npm install && npm run build
-    startCommand: npm start
-    envVars:
-      - key: NODE_VERSION
-        value: 20
-      - key: NEXT_PUBLIC_API_URL
-        fromService:
-          type: web
-          name: kepiter-api
-          property: host
-      - key: NEXT_PUBLIC_BRAIN_URL
-        fromService:
-          type: web
-          name: kepiter-brain
-          property: host
+  # 4. Kepiter Web (Next.js) — đã chuyển sang Vercel, không deploy ở Render nữa.
+  #    Giữ lại phần khai báo dưới dạng chú thích để tiện khôi phục nếu cần.
+  #
+  #  - type: web
+  #    name: kepiter-web
+  #    runtime: node
+  #    plan: free
+  #    rootDir: kepiter-web
+  #    buildCommand: npm install && npm run build
+  #    startCommand: npm start
+  #    envVars:
+  #      - key: NODE_VERSION
+  #        value: 20
+  #      - key: NEXT_PUBLIC_API_URL
+  #        value: https://kepiter-api.onrender.com
+  #      - key: NEXT_PUBLIC_BRAIN_URL
+  #        value: https://kepiter-brain.onrender.com

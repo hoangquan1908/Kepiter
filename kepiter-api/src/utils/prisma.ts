@@ -26,7 +26,10 @@ export const getPrisma = () => {
       user: decodeURIComponent(dbUrl.username),
       password: decodeURIComponent(dbUrl.password),
       ssl: { rejectUnauthorized: false },
-      max: 10,
+      // Trên nền tảng serverless mỗi request có thể chạy trong một bản sao
+      // riêng, nên mỗi bản chỉ giữ 1 kết nối để không vắt kiệt pooler Supabase.
+      // Khi chạy như một tiến trình thường trú, đặt DB_POOL_MAX=10.
+      max: Number(process.env.DB_POOL_MAX) || 1,
     });
 
     const adapter = new PrismaPg(pool);

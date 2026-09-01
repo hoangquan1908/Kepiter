@@ -1,6 +1,10 @@
 generator client {
   provider        = "prisma-client-js"
   previewFeatures = ["driverAdapters"]
+  // "native" cho máy cá nhân; "rhel-openssl-3.0.x" cho môi trường chạy
+  // serverless của Vercel (Amazon Linux). Thiếu dòng này thì khi deploy
+  // Prisma báo lỗi không tìm thấy query engine phù hợp.
+  binaryTargets   = ["native", "rhel-openssl-3.0.x"]
 }
 
 datasource db {

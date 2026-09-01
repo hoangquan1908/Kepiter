@@ -92,16 +92,20 @@ app.use(errorHandler);
 
 // ==================== START SERVER ====================
 
-app.listen(PORT, () => {
-  console.log(`
-  ╔═══════════════════════════════════════════╗
-  ║                                           ║
-  ║   🚀 Kepiter API Server                  ║
-  ║   Running on port ${PORT}                  ║
-  ║   Environment: ${process.env.NODE_ENV || "development"}            ║
-  ║                                           ║
-  ╚═══════════════════════════════════════════╝
-  `);
-});
+// Trên Vercel, Express được nạp như một hàm serverless nên không được mở cổng.
+// Chỉ lắng nghe khi chạy như một tiến trình thường trú (máy cá nhân, Docker...).
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`
+    ╔═══════════════════════════════════════════╗
+    ║                                           ║
+    ║   🚀 Kepiter API Server                  ║
+    ║   Running on port ${PORT}                  ║
+    ║   Environment: ${process.env.NODE_ENV || "development"}            ║
+    ║                                           ║
+    ╚═══════════════════════════════════════════╝
+    `);
+  });
+}
 
 export default app;

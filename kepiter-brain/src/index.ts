@@ -4,7 +4,6 @@ dotenv.config();
 import express from "express";
 import cors from "cors";
 import { parseText } from "./tools/text-parser.js";
-import { processOCR } from "./tools/ocr-processor.js";
 import { analyzeWithVision } from "./tools/gemini-vision.js";
 import { generatePredictions } from "./tools/predictor.js";
 import { handleChat } from "./tools/chat-handler.js";
@@ -204,17 +203,12 @@ app.post("/api/parse-image", async (req, res) => {
 
     console.log("🖼️ Processing invoice image...");
 
-    // Step 1: OCR (fallback text extraction)
-    let ocrText: string | undefined;
-    try {
-      ocrText = await processOCR(imageUrl);
-      console.log("  OCR text extracted:", ocrText?.substring(0, 100));
-    } catch (ocrError) {
-      console.warn("  OCR failed, relying on Gemini Vision only");
-    }
-
-    // Step 2: Gemini Vision analysis (primary)
-    const visionResult = await analyzeWithVision(imageUrl, ocrText);
+    // Trước đây có một bước OCR bằng Tesseract.js làm lớp dự phòng cho
+    // Gemini Vision. Tesseract phải nạp vài chục MB dữ liệu ngôn ngữ mỗi lần
+    // khởi động nguội nên không phù hợp với môi trường serverless; bước này
+    // đã được bỏ. Gemini Vision vốn là đường xử lý chính nên kết quả không đổi.
+    // Mã nguồn OCR vẫn giữ tại src/tools/ocr-processor.ts nếu cần dùng lại.
+    const visionResult = await analyzeWithVision(imageUrl);
 
     res.json({
       success: true,
@@ -288,16 +282,20 @@ app.post("/api/predict", async (req, res) => {
 });
 
 // ==================== Start Server ====================
-app.listen(PORT, () => {
-  console.log(`
-  ╔═══════════════════════════════════════════╗
-  ║                                           ║
-  ║   🧠 Kepiter Brain Service               ║
-  ║   Running on port ${PORT}                  ║
-  ║   Gemini API: ${process.env.GEMINI_API_KEY ? "✅ Configured" : "❌ Missing"}       ║
-  ║                                           ║
-  ╚═══════════════════════════════════════════╝
-  `);
-});
+// Trên Vercel, Express được nạp như một hàm serverless nên không được mở cổng.
+// Chỉ lắng nghe khi chạy như một tiến trình thường trú.
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`
+    ╔═══════════════════════════════════════════╗
+    ║                                           ║
+    ║   🧠 Kepiter Brain Service               ║
+    ║   Running on port ${PORT}                  ║
+    ║   Gemini API: ${process.env.GEMINI_API_KEY ? "✅ Configured" : "❌ Missing"}       ║
+    ║                                           ║
+    ╚═══════════════════════════════════════════╝
+    `);
+  });
+}
 
 export default app;
