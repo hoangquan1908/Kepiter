@@ -5,9 +5,10 @@
 >
 > | | |
 > |---|---|
-> | Phiên bản tài liệu | 1.0 |
+> | Phiên bản tài liệu | 1.1 |
 > | Người lập | Hoàng Hồng Quân |
 > | Đối tượng đọc | Lập trình viên tiếp nhận dự án, người phân tích nghiệp vụ, người kiểm thử |
+> | Thay đổi so với 1.0 | Hệ thống chuyển sang nền tảng chạy không máy chủ. Dịch vụ `kepiter-mcp` và bước OCR bằng Tesseract không còn trong luồng vận hành; mã nguồn của cả hai vẫn nằm trong kho mã và được mô tả ở mục 3.5 |
 
 ---
 
@@ -15,7 +16,7 @@
 
 1. [Tổng quan](#1-tổng-quan)
 2. [Bản đồ thư mục](#2-bản-đồ-thư-mục)
-3. [Kiến trúc: 3 gói mã nguồn, 4 tiến trình](#3-kiến-trúc-3-gói-mã-nguồn-4-tiến-trình)
+3. [Kiến trúc: 3 gói mã nguồn, 3 tiến trình](#3-kiến-trúc-3-gói-mã-nguồn-3-tiến-trình)
 4. [Luồng hoạt động](#4-luồng-hoạt-động)
 5. [Mô tả hàm — kepiter-api](#5-mô-tả-hàm--kepiter-api)
 6. [Mô tả hàm — kepiter-brain](#6-mô-tả-hàm--kepiter-brain)
@@ -37,7 +38,7 @@ Hai chế độ nhập liệu:
 | Chế độ | Người dùng làm | Hệ thống xử lý |
 |---|---|---|
 | Văn bản tự do | Gõ `"Sáng mua xăng 200k, trưa ăn cơm 50k"` | Gemini tách thành từng giao dịch, gán loại thu/chi, số tiền, danh mục, ngày |
-| Ảnh hoá đơn | Chụp hoặc tải ảnh hoá đơn điện, nước, xăng, phiếu lương | Tesseract.js trích xuất văn bản, Gemini Vision phân tích ảnh kèm văn bản đó |
+| Ảnh hoá đơn | Chụp hoặc tải ảnh hoá đơn điện, nước, xăng, phiếu lương | Gemini Vision phân tích trực tiếp nội dung ảnh và trả về dữ liệu có cấu trúc |
 
 Kết quả bóc tách **luôn là đề xuất** — chỉ trở thành giao dịch chính thức sau khi người dùng xác nhận.
 
@@ -59,17 +60,17 @@ Kepiter-main/
 │       ├── index.ts      Điểm khởi động, đăng ký middleware và route
 │       ├── routes/       6 tệp định tuyến
 │       ├── controllers/  6 tệp — nhận request, gọi service, trả response
-│       ├── services/     6 tệp — toàn bộ quy tắc nghiệp vụ
+│       ├── services/     7 tệp — quy tắc nghiệp vụ và bộ công cụ cho trợ lý AI
 │       ├── middleware/   auth, validate, upload, error
 │       ├── validators/   Khuôn kiểm tra dữ liệu bằng Zod
 │       ├── utils/        prisma, cloudinary, response
 │       ├── types/        Kiểu dùng chung trong gói
 │       └── seed.ts       Nạp dữ liệu mẫu
 │
-├── kepiter-brain/        Dịch vụ AI — Express 4 + máy chủ MCP
+├── kepiter-brain/        Dịch vụ AI — Express 4
 │   └── src/
-│       ├── index.ts      Một app Express phục vụ CẢ REST lẫn MCP
-│       ├── mcp-server.ts Bản tách riêng của phần MCP
+│       ├── index.ts      App Express phục vụ REST; còn chứa khối MCP không dùng tới
+│       ├── mcp-server.ts Bản tách riêng của phần MCP — mã không nằm trong luồng chạy
 │       ├── config.ts     Khởi tạo Gemini, hằng số mô hình và câu lệnh hệ thống
 │       ├── tools/        text-parser, ocr-processor, gemini-vision, predictor, chat-handler
 │       └── utils/        prisma
@@ -77,77 +78,50 @@ Kepiter-main/
 ├── kepiter-shared/       Kiểu TypeScript dùng chung — không phải dịch vụ
 ├── requirements/         Tài liệu phân tích nghiệp vụ
 ├── docker-compose.yml    PostgreSQL 16 cho môi trường phát triển cục bộ
-└── render.yaml           Khai báo 4 dịch vụ khi triển khai
+└── render.yaml           Khai báo triển khai của nền tảng cũ — không còn dùng
 ```
 
 ---
 
-## 3. Kiến trúc: 3 gói mã nguồn, 4 tiến trình
+## 3. Kiến trúc: 3 gói mã nguồn, 3 tiến trình
 
-### 3.1. Điểm dễ hiểu nhầm nhất
+### 3.1. Ba dịch vụ, một cơ sở dữ liệu
 
-**`kepiter-brain` và `kepiter-mcp` KHÔNG phải hai chương trình khác nhau.** Chúng là **cùng một tệp mã nguồn**.
+Hệ thống gồm ba chương trình chạy độc lập, mỗi chương trình là một gói mã nguồn riêng, cùng đọc ghi một cơ sở dữ
+liệu PostgreSQL.
 
-Trong `kepiter-brain/src/index.ts` chỉ có **một** `app.listen()`, và ứng dụng Express đó đăng ký cả 7 đường dẫn:
-
-| Đường dẫn | Vai trò |
-|---|---|
-| `GET /api/health` | brain — kiểm tra tình trạng |
-| `POST /api/parse-text` | brain — bóc tách văn bản |
-| `POST /api/parse-image` | brain — OCR + đọc ảnh |
-| `POST /api/chat` | brain — **không ai gọi tới, xem mục 10** |
-| `POST /api/predict` | brain — dự báo chi phí |
-| `GET /sse` | mcp — mở kênh Server-Sent Events |
-| `POST /message` | mcp — nhận thông điệp MCP theo phiên |
-
-Bốn lệnh trong `kepiter-brain/package.json` chỉ có hai nội dung, giống hệt nhau:
-
-```
-dev        = tsx watch src/index.ts
-mcp        = tsx watch src/index.ts     ← y hệt dev
-start      = node dist/index.js
-start:mcp  = node dist/index.js         ← y hệt start
-```
-
-Trên Render, `render.yaml` khai báo `kepiter-brain` và `kepiter-mcp` là hai dịch vụ nhưng **cả hai đều có
-`rootDir: kepiter-brain`** — tức là deploy cùng một chương trình hai lần, chỉ khác cổng (4001 và 3001). Lý do hợp
-lý là tách tải: luồng chat gọi công cụ liên tục và cần phản hồi nhanh, trong khi OCR và đọc ảnh rất nặng; để chung
-một tiến trình thì hai loại việc tranh nhau CPU.
-
-**Khi chạy trên máy cá nhân chỉ cần một tiến trình**, vì `kepiter-api` mặc định gọi MCP vào
-`http://localhost:4001/sse` — chính là cổng của brain.
-
-### 3.2. Ai chịu trách nhiệm việc gì
-
-| Thành phần | Cổng | Chịu trách nhiệm | Cố ý không làm |
-|---|---|---|---|
-| `kepiter-web` | 3000 | Hiển thị, thu nhận thao tác, chặn route khi chưa đăng nhập | Không chứa quy tắc nghiệp vụ, không nối thẳng cơ sở dữ liệu |
-| `kepiter-api` | 4000 | Quy tắc nghiệp vụ, xác thực, kiểm tra dữ liệu, đọc ghi dữ liệu, **điều phối hội thoại** | Không tự xử lý ảnh, không tự phân tích văn bản |
-| `kepiter-brain` | 4001 | Bóc tách văn bản, đọc ảnh hoá đơn, dự báo chi phí | Không ra quyết định nghiệp vụ |
-| `kepiter-mcp` | 3001 | Công bố 5 công cụ cho mô hình tự gọi | Không tự quyết định gọi công cụ nào |
+| Thành phần | Chịu trách nhiệm | Cố ý không làm |
+|---|---|---|
+| `kepiter-web` | Hiển thị, thu nhận thao tác, chặn route khi chưa đăng nhập | Không chứa quy tắc nghiệp vụ, không nối thẳng cơ sở dữ liệu |
+| `kepiter-api` | Quy tắc nghiệp vụ, xác thực, kiểm tra dữ liệu, đọc ghi dữ liệu, **điều phối hội thoại và thực thi bộ công cụ của trợ lý** | Không tự xử lý ảnh, không tự bóc tách văn bản |
+| `kepiter-brain` | Bóc tách văn bản, đọc ảnh hoá đơn, dự báo chi phí | Không ra quyết định nghiệp vụ, không phục vụ trực tiếp giao diện |
 
 **Chat nằm ở `kepiter-api`, không nằm ở brain.** `ai.service.ts` chỉ gọi sang brain đúng ba đường:
 `/api/parse-text`, `/api/parse-image`, `/api/predict`.
 
-### 3.3. Hai cửa vào cùng một kho hàm
+Ba dịch vụ này được triển khai trên nền tảng chạy không máy chủ, mỗi dịch vụ là một dự án riêng trỏ vào thư mục
+tương ứng trong kho mã. Vì vậy tài liệu không nói tới số cổng: cổng chỉ có ý nghĩa khi chạy trên máy cá nhân.
 
-Gói `kepiter-brain` chứa các hàm xử lý AI. Có **hai cửa** cùng gọi vào chính các hàm đó:
+### 3.2. Bộ công cụ của trợ lý nằm trong `kepiter-api`
+
+Mô hình Gemini được trao ba hàm và tự quyết định khi nào gọi. Phần thực thi nằm ở
+`kepiter-api/src/services/ai-tools.ts`, xuất một hàm duy nhất:
 
 ```
-                      ┌─────────────────────────┐
-   kepiter-api ──────▶│  Cửa REST  /api/*       │──┐
-   (chủ động gọi)     └─────────────────────────┘  │   ┌──────────────────┐
-                                                    ├──▶│ text-parser      │
-                      ┌─────────────────────────┐  │   │ ocr-processor    │
-   Mô hình Gemini ───▶│  Cửa MCP   /sse         │──┘   │ gemini-vision    │
-   (tự quyết định)    └─────────────────────────┘      │ predictor        │
-                                                        └──────────────────┘
+executeAiTool(name, args) → chuỗi JSON
 ```
 
-Khác nhau ở chỗ **ai bấm nút**, không phải làm gì. Cùng việc đọc ảnh hoá đơn: người dùng bấm tải ảnh thì api gọi
-cửa REST; mô hình đang chat mà thấy cần đọc ảnh thì nó gọi cửa MCP.
+| Công cụ | Tham số | Việc thực hiện |
+|---|---|---|
+| `get_user_transactions` | `userId`, `limit` (mặc định 10), `startDate?`, `endDate?` | Truy vấn giao dịch của đúng người dùng, sắp xếp giảm dần theo ngày, kèm danh mục |
+| `create_transaction` | `userId, type, amount, description, categoryId, date` | Ghi giao dịch mới, **nguồn tạo gán cứng là `AI_TEXT`** |
+| `get_categories` | `userId` | Lấy danh mục riêng của người dùng và danh mục hệ thống |
 
-### 3.4. Sơ đồ tầng
+Hai điểm về an toàn giữ nguyên như thiết kế ban đầu: `userId` **luôn do `AIService.chat()` chèn vào từ phiên đăng
+nhập**, mô hình không tự chọn được; và mọi lỗi trong lúc thực thi được bọc thành chuỗi `"Error: ..."` trả lại cho
+mô hình thay vì ném ra ngoài làm hỏng cả cuộc hội thoại.
+
+### 3.3. Sơ đồ tầng
 
 ```
 ┌──────────── GIAO DIỆN ────────────────────────────────────────────┐
@@ -155,20 +129,70 @@ cửa REST; mô hình đang chat mà thấy cần đọc ảnh thì nó gọi c�
 └───────────────────────────┬───────────────────────────────────────┘
                             │  REST + JWT
 ┌───────────────────────────▼─── NGHIỆP VỤ ─────────────────────────┐
-│  kepiter-api  ·  Express 4 · Prisma · Zod · JWT  —  cổng 4000     │
+│  kepiter-api  ·  Express 4 · Prisma · Zod · JWT                   │
+│  ai.service.ts  ─ điều phối hội thoại                             │
+│  ai-tools.ts    ─ thực thi 3 công cụ, gọi hàm trực tiếp           │
 └──────┬──────────────────────────────────┬─────────────────────────┘
-       │ REST nội bộ                      │ MCP qua SSE
-┌──────▼──────────────┐          ┌────────▼────────────┐    ┌──────────────┐
-│  kepiter-brain      │          │  kepiter-mcp        │    │  Gemini API  │
-│  cổng 4001          │          │  cổng 3001          │◀──▶│  Cloudinary  │
-│  (cùng mã nguồn ────┼──────────┼──── với kepiter-mcp)│    │ (dịch vụ ngoài)│
-└──────────┬──────────┘          └──────────┬──────────┘    └──────────────┘
-           │                                │
-┌──────────▼────────────────────────────────▼─── DỮ LIỆU ───────────┐
+       │ REST nội bộ                      │ HTTPS
+┌──────▼──────────────┐          ┌────────▼────────────┐
+│  kepiter-brain      │          │  Gemini API         │
+│  bóc tách · đọc ảnh │─────────▶│  Cloudinary         │
+│  dự báo             │          │  (dịch vụ ngoài)    │
+└──────────┬──────────┘          └─────────────────────┘
+           │
+┌──────────▼────────────────────────── DỮ LIỆU ─────────────────────┐
 │  Supabase — PostgreSQL  ·  Prisma ORM  ·  7 bảng, 5 enum          │
-│  Kết nối qua connection pooler, bật SSL, tối đa 10 kết nối/tiến trình │
+│  Kết nối qua connection pooler, bật SSL                           │
 └───────────────────────────────────────────────────────────────────┘
 ```
+
+### 3.4. Ràng buộc của nền tảng chạy không máy chủ
+
+Ba đặc điểm của nền tảng chi phối nhiều quyết định kỹ thuật trong mã nguồn:
+
+| Đặc điểm | Hệ quả trong code |
+|---|---|
+| Mỗi yêu cầu có thể chạy trong một bản sao riêng, kết thúc thì bản sao đó bị huỷ | Không giữ được trạng thái trong bộ nhớ giữa hai yêu cầu |
+| Không duy trì kết nối mở lâu | Không phục vụ được giao thức dựa trên Server-Sent Events |
+| Nhiều bản sao chạy song song | `utils/prisma.ts` đặt số kết nối tối đa của pool là `DB_POOL_MAX || 1` để không vắt kiệt connection pooler của Supabase |
+
+Cả `kepiter-api` và `kepiter-brain` đều `export default app` và chỉ gọi `app.listen()` khi biến `VERCEL` không tồn
+tại — nghĩa là mở cổng khi chạy trên máy cá nhân, và hoạt động như một hàm khi chạy trên nền tảng. Cả hai gói có
+`postinstall: prisma generate` vì bước cài đặt là nơi duy nhất chắc chắn được chạy; `schema.prisma` khai báo
+`binaryTargets = ["native", "rhel-openssl-3.0.x"]` để có sẵn query engine cho môi trường của nền tảng.
+
+### 3.5. Mã còn trong kho nhưng không nằm trong luồng chạy
+
+Hai khối mã dưới đây **vẫn tồn tại trong kho mã** và biên dịch được, nhưng không có đường gọi nào chạm tới. Ghi lại
+ở đây để người tiếp nhận dự án không mất thời gian truy vết.
+
+**Máy chủ công cụ MCP.** Ở phiên bản trước, ba công cụ nêu ở mục 3.2 được đóng gói thành một dịch vụ riêng
+(`kepiter-mcp`) và `kepiter-api` truy cập qua giao thức Model Context Protocol trên kết nối Server-Sent Events.
+
+| Mã còn lại | Vị trí |
+|---|---|
+| `mcp-server.ts` | `kepiter-brain/src/mcp-server.ts` — bản tách riêng, đầy đủ 5 công cụ |
+| `createMcpServer()`, `GET /sse`, `POST /message` | `kepiter-brain/src/index.ts` |
+| Gói `@modelcontextprotocol/sdk` | Phần `dependencies` của cả `kepiter-api` và `kepiter-brain` |
+
+Lý do gỡ khỏi luồng chạy: `GET /sse` là một kết nối giữ mở liên tục, còn danh sách phiên đang mở được lưu trong
+biến `activeTransports` nằm trong bộ nhớ tiến trình. Trên nền tảng chạy không máy chủ, kết nối bị cắt khi hàm hết
+thời gian, và yêu cầu `POST /message` rơi vào một bản sao khác có danh sách phiên rỗng nên không bao giờ khớp được
+phiên. Đây là mâu thuẫn về kiến trúc, không phải lỗi cấu hình. Vì ba công cụ vốn đã có sẵn dưới dạng service trong
+`kepiter-api`, phần thực thi được đưa về chạy nội bộ (mục 3.2) và tầng MCP bị bỏ hẳn — không phải gộp vào, mà là
+thay bằng lời gọi hàm trực tiếp.
+
+**Bước OCR bằng Tesseract.** Ở phiên bản trước, `POST /api/parse-image` chạy `processOCR()` trước rồi mới đưa văn
+bản đó kèm ảnh cho Gemini Vision, coi như một lớp gợi ý bổ sung.
+
+| Mã còn lại | Vị trí |
+|---|---|
+| `processOCR(imageUrl)` | `kepiter-brain/src/tools/ocr-processor.ts` |
+| Gói `tesseract.js` | Phần `dependencies` của `kepiter-brain` |
+
+Lý do gỡ: Tesseract phải nạp gói ngôn ngữ `eng+vie` nặng vài chục MB mỗi lần khởi động nguội, không phù hợp với
+hàm có giới hạn thời gian. Gemini Vision vốn đã là kênh phân tích chính và bước OCR vốn đã được phép thất bại, nên
+việc bỏ hẳn không làm đổi kết quả bóc tách.
 
 ---
 
@@ -205,7 +229,7 @@ Mọi endpoint đều đi qua đúng thứ tự năm chặng sau. Yêu cầu b�
 
 ```
 kepiter-web
-   │  POST /api/invoices/upload   (multipart, tối đa 10 MB)
+   │  POST /api/invoices/upload   (multipart, thực tế tối đa khoảng 4 MB)
    ▼
 kepiter-api  ─ upload.single("image")   kiểm định dạng JPEG/PNG/WebP/HEIC
    │         ─ InvoiceService.uploadImage()
@@ -215,9 +239,7 @@ kepiter-api  ─ upload.single("image")   kiểm định dạng JPEG/PNG/WebP/HE
    │  AIService.parseImage()  →  POST /api/parse-image
    ▼
 kepiter-brain
-   │  processOCR(imageUrl)          Tesseract.js, gói ngôn ngữ "eng+vie"
-   │      └─ thất bại → ghi cảnh báo, KHÔNG dừng luồng
-   │  analyzeWithVision(url, ocrText)   Gemini Vision, ảnh tải về và mã hoá base64
+   │  analyzeWithVision(url)   Gemini Vision, ảnh tải về và mã hoá base64
    ▼
 kepiter-api
    │  Thành công → InvoiceService.updateParsedData(status = PARSED)
@@ -229,10 +251,12 @@ kepiter-web
       Người dùng bấm lưu  →  POST /api/transactions  (source = AI_IMAGE)
 ```
 
-Điểm đáng chú ý: bước OCR **được phép thất bại**. Gemini Vision mới là kênh phân tích chính, OCR chỉ đưa thêm văn
-bản làm gợi ý. Toàn bộ luồng chạy **đồng bộ** — người dùng chờ tới khi có kết quả.
+Hai điểm đáng chú ý. Thứ nhất, toàn bộ luồng chạy **đồng bộ** — người dùng chờ tới khi có kết quả. Thứ hai,
+`middleware/upload.ts` khai báo giới hạn 10 MB, nhưng nền tảng chặn thân yêu cầu ở khoảng 4,5 MB nên đó mới là
+ngưỡng thật; ảnh lớn hơn bị từ chối trước khi tới được mã của ứng dụng. Bước OCR bằng Tesseract đã được gỡ, xem
+mục 3.5.
 
-### 4.3. Luồng hội thoại với trợ lý (điều phối qua MCP)
+### 4.3. Luồng hội thoại với trợ lý
 
 ```
 kepiter-web ──POST /api/ai/chat──▶ kepiter-api
@@ -249,12 +273,13 @@ kepiter-web ──POST /api/ai/chat──▶ kepiter-api
                                       │ 4. Trả về yêu cầu gọi công cụ
                                       ▼
                                  kepiter-api
-                                      │ 5. Mở MCP client tới /sse
-                                      │    CHÈN userId của phiên vào tham số
+                                      │ 5. CHÈN userId của phiên vào tham số
                                       │    (mô hình không tự chọn được userId)
+                                      │    ép kiểu số cho trường số tiền
+                                      │    gọi executeAiTool(name, args)
                                       ▼
-                                 kepiter-mcp ──▶ PostgreSQL
-                                      │ 6. Trả kết quả công cụ
+                                 ai-tools.ts ──▶ PostgreSQL
+                                      │ 6. Trả kết quả công cụ dưới dạng chuỗi JSON
                                       ▼
                                    Gemini  ──▶ lặp lại từ bước 3 nếu còn đòi công cụ
                                       ▼
@@ -264,8 +289,10 @@ kepiter-web ──POST /api/ai/chat──▶ kepiter-api
                                  kepiter-web
 ```
 
-Cơ chế chịu lỗi: nếu lời gọi MCP thất bại, hệ thống **đóng client, tạo kết nối mới và thử lại đúng một lần**. Thời
-gian chờ mỗi lời gọi là 30 giây. Vòng lặp gọi công cụ **không giới hạn số vòng**.
+Cơ chế chịu lỗi: `executeAiTool()` bắt mọi ngoại lệ và trả về chuỗi bắt đầu bằng `"Error: "`. Mô hình nhận chuỗi
+đó như kết quả công cụ và tự diễn giải cho người dùng, thay vì làm hỏng cả yêu cầu. Vì công cụ chạy trong cùng
+tiến trình nên không còn khái niệm mất kết nối hay hết thời gian chờ như khi đi qua mạng. Vòng lặp gọi công cụ
+**vẫn không giới hạn số vòng** — xem mục 10.
 
 ### 4.4. Luồng dự báo chi phí
 
@@ -285,16 +312,23 @@ kepiter-web ──POST /api/ai/predictions/generate──▶ kepiter-api
 ⚠ Vì không ghi, endpoint `GET /api/ai/predictions` — vốn đọc từ bảng `predictions` — **luôn trả về rỗng**. Xem
 mục 10.
 
-### 4.5. Trình tự khởi động
+### 4.5. Trình tự khởi động khi chạy trên máy cá nhân
 
 | Bước | Lệnh | Kết quả |
 |---|---|---|
-| 1 | `docker compose up -d` | PostgreSQL 16 chạy ở cổng 5432 (chỉ cần khi phát triển cục bộ) |
+| 1 | `docker compose up -d` | PostgreSQL 16 chạy ở cổng 5432 (bỏ qua nếu dùng thẳng Supabase) |
 | 2 | `cd kepiter-api && npx prisma db push` | Tạo lược đồ trong cơ sở dữ liệu |
 | 3 | `npm run seed` | Nạp 18 danh mục toàn cục và bộ giao dịch mẫu |
 | 4 | `npm run dev` (kepiter-api) | Cổng 4000 |
-| 5 | `npm run dev` (kepiter-brain) | Cổng 4001 — **phục vụ cả REST lẫn MCP** |
+| 5 | `npm run dev` (kepiter-brain) | Cổng 4001 |
 | 6 | `npm run dev` (kepiter-web) | Cổng 3000 |
+
+Khi chạy trên máy cá nhân nên đặt `DB_POOL_MAX=10`: chỉ có một tiến trình thường trú nên giữ nhiều kết nối là có
+lợi, khác với môi trường chạy không máy chủ.
+
+Trên nền tảng triển khai không có bước khởi động nào tương ứng. Mỗi dịch vụ là một dự án riêng trỏ vào thư mục của
+nó; nền tảng tự nhận diện ứng dụng Express qua `export default app`, chạy `npm install` (kéo theo
+`postinstall: prisma generate`) rồi đóng gói thành một hàm duy nhất.
 
 ---
 
@@ -302,8 +336,9 @@ mục 10.
 
 ### 5.1. `src/index.ts` — điểm khởi động
 
-Không xuất hàm nào. Thực hiện tuần tự: nạp biến môi trường → `helmet()` → `cors()` → hai bộ giới hạn tần suất →
-phân tích thân yêu cầu giới hạn 10 MB → đăng ký 6 nhóm route → xử lý 404 → `errorHandler` → `app.listen(PORT)`.
+Thực hiện tuần tự: nạp biến môi trường → `helmet()` → `cors()` → hai bộ giới hạn tần suất → phân tích thân yêu
+cầu giới hạn 10 MB → đăng ký 6 nhóm route → xử lý 404 → `errorHandler`. Cuối tệp: `app.listen(PORT)` chỉ chạy khi
+biến môi trường `VERCEL` không tồn tại, và `export default app` để nền tảng dùng ứng dụng như một hàm.
 
 ### 5.2. `src/middleware/`
 
@@ -399,8 +434,7 @@ phân tích thân yêu cầu giới hạn 10 MB → đăng ký 6 nhóm route →
 
 | Hàm | Chức năng |
 |---|---|
-| `getMcpClient()` | Tạo và **giữ lại một MCP client dùng chung**. Địa chỉ suy ra theo thứ tự ưu tiên: `BRAIN_MCP_URL` (bỏ qua nếu còn chứa `${` chưa thay) → `BRAIN_MCP_HOST` → `BRAIN_SERVICE_URL` + `/sse`. Tự thêm hậu tố `/sse` nếu thiếu |
-| `chat(userId, message, conversationId?, history?)` | Điều phối toàn bộ hội thoại: dựng câu lệnh hệ thống kèm ngày hôm nay → khai báo **3 hàm** cho Gemini → nạp lịch sử → vòng lặp `while (call)` gọi công cụ qua MCP, **luôn tự chèn `userId`** vào tham số và ép kiểu số cho trường số tiền → khi lỗi thì đóng client, kết nối lại, thử lại một lần → lưu cặp tin nhắn vào `chat_messages` |
+| `chat(userId, message, conversationId?, history?)` | Điều phối toàn bộ hội thoại: dựng câu lệnh hệ thống kèm ngày hôm nay → khai báo **3 hàm** cho Gemini → nạp lịch sử → vòng lặp `while (call)` gọi `executeAiTool()`, **luôn tự chèn `userId`** vào tham số và ép kiểu số cho trường số tiền → lưu cặp tin nhắn vào `chat_messages` |
 | `getChatHistoryForGemini(userId, conversationId?)` | Lấy tối đa 10 tin nhắn gần nhất, đổi sang định dạng Gemini (`USER` → `user`, `ASSISTANT` → `model`) |
 | `parseText(userId, text)` | Chuyển tiếp sang brain `POST /api/parse-text`. Brain không phản hồi thì trả `"Brain service offline"` thay vì ném lỗi |
 | `parseImage(userId, imageUrl, invoiceId)` | Chuyển tiếp sang brain `POST /api/parse-image` |
@@ -408,7 +442,19 @@ phân tích thân yêu cầu giới hạn 10 MB → đăng ký 6 nhóm route →
 | `getChatHistory(userId, conversationId?, limit=50)` | Đọc lịch sử hội thoại từ cơ sở dữ liệu |
 | `getPredictions(userId)` | Đọc bảng `predictions`. ⚠ Luôn rỗng vì không có nơi nào ghi vào bảng này |
 
-### 5.11. `src/controllers/`
+### 5.11. `src/services/ai-tools.ts` — bộ công cụ của trợ lý
+
+| Hàm | Chức năng |
+|---|---|
+| `getUserTransactions(args)` | Truy vấn giao dịch theo `userId`, dựng bộ lọc ngày từ `startDate`/`endDate` nếu có, sắp xếp giảm dần theo ngày, lấy `limit` bản ghi (mặc định 10), kèm thông tin danh mục |
+| `createTransaction(args)` | Ghi một giao dịch mới; ép kiểu số cho `amount`, ép kiểu ngày cho `date`, gán cứng `source = "AI_TEXT"` |
+| `getCategories(args)` | Lấy danh mục thuộc về người dùng hoặc có `isDefault = true` |
+| `executeAiTool(name, args)` | Cửa vào duy nhất của mô-đun. Chọn công cụ theo tên, trả kết quả đã `JSON.stringify`. Tên lạ → chuỗi `"Error: Tool not found"`. Mọi ngoại lệ → chuỗi `"Error: <thông điệp>"` |
+
+Ba hàm trên chép nguyên hành vi của các công cụ cùng tên trong `kepiter-brain/src/mcp-server.ts` để kết quả trả về
+mô hình không đổi so với phiên bản dùng MCP.
+
+### 5.12. `src/controllers/`
 
 Controller không chứa quy tắc nghiệp vụ. Nhiệm vụ: kiểm tra `req.user` tồn tại → gọi service → chọn hàm phản hồi.
 
@@ -421,7 +467,7 @@ Controller không chứa quy tắc nghiệp vụ. Nhiệm vụ: kiểm tra `req.
 | `stats.controller.ts` | `getOverview` · `getCategoryBreakdown` · `getIncomeBreakdown` · `getTrend` · `getRecentSummary` · `getMonthlyComparison` |
 | `ai.controller.ts` | `chat` (brain lỗi → 503) · `getChatHistory` · `generatePredictions` (503) · `getPredictions` |
 
-### 5.12. `src/seed.ts`
+### 5.13. `src/seed.ts`
 
 Nạp **18 danh mục toàn cục** (`userId = null`, `isDefault = true`) và một bộ giao dịch mẫu trải trong 65 ngày —
 gồm lương ba tháng, hoá đơn điện nước ba tháng, tiền xăng, tiền thuê nhà — đủ để các màn hình thống kê và tính năng
@@ -441,31 +487,36 @@ liệt kê 13 danh mục chi cùng 5 danh mục thu.
 
 | Hàm | Chức năng |
 |---|---|
-| `createMcpServer()` | Tạo máy chủ MCP tên `kepiter-brain-server`. Đăng ký hai trình xử lý: liệt kê công cụ và thực thi công cụ. Mọi lỗi trong lúc thực thi được bọc lại thành phản hồi có cờ `isError` thay vì ném ra ngoài |
-| `GET /sse` | Mỗi kết nối tạo một `SSEServerTransport` mới, thêm vào tập `activeTransports`, gỡ ra khi đóng |
-| `POST /message` | Duyệt các transport đang mở, tìm đúng phiên theo `sessionId` để chuyển tiếp thông điệp. Không có transport nào thì trả 503 |
+| `GET /api/health` | Kiểm tra tình trạng dịch vụ |
 | `POST /api/parse-text` | Gọi `parseText()` |
-| `POST /api/parse-image` | Gọi `processOCR()` trong khối `try` riêng — **thất bại thì chỉ ghi cảnh báo** — rồi gọi `analyzeWithVision()` |
+| `POST /api/parse-image` | Gọi thẳng `analyzeWithVision(imageUrl)` |
 | `POST /api/chat` | Gọi `handleChat()`. ⚠ Không thành phần nào gọi tới endpoint này |
 | `POST /api/predict` | Gọi `generatePredictions()` |
+| `createMcpServer()`, `GET /sse`, `POST /message` | Khối máy chủ MCP còn trong tệp nhưng **không nằm trong luồng chạy** — xem mục 3.5 |
 
-### 6.3. Năm công cụ MCP
+Cuối tệp: `app.listen(PORT)` chỉ chạy khi biến môi trường `VERCEL` không tồn tại, và `export default app`.
 
-| Công cụ | Tham số bắt buộc | Việc thực hiện | Được dùng trong chat? |
+### 6.3. Năm công cụ MCP — mã không nằm trong luồng chạy
+
+Bảng dưới mô tả nội dung `mcp-server.ts` để tra cứu, không phải mô tả hành vi đang chạy. Ba công cụ đầu đã được
+chuyển sang `kepiter-api/src/services/ai-tools.ts` (mục 5.11); hai công cụ cuối chưa từng được khai báo cho mô hình
+nên chưa bao giờ được gọi.
+
+| Công cụ | Tham số bắt buộc | Việc thực hiện | Hiện trạng |
 |---|---|---|---|
-| `get_user_transactions` | `userId` | Truy vấn giao dịch, lọc theo khoảng ngày, **giới hạn cứng 50 bản ghi** để không làm tràn ngữ cảnh mô hình | ✔ |
-| `create_transaction` | `userId, type, amount, description, categoryId, date` | Ghi giao dịch mới, **nguồn tạo gán cứng là `AI_TEXT`** | ✔ |
-| `get_categories` | `userId` | Lấy danh mục riêng và danh mục hệ thống | ✔ |
-| `parse_financial_text` | `text` | Gọi chính hàm `parseText()` của brain | ✘ **không được khai báo cho mô hình** |
-| `analyze_invoice_image` | `imageUrl` | Gọi chính hàm `analyzeWithVision()` của brain | ✘ **không được khai báo cho mô hình** |
+| `get_user_transactions` | `userId` | Truy vấn giao dịch, lọc theo khoảng ngày | đã chuyển sang `ai-tools.ts` |
+| `create_transaction` | `userId, type, amount, description, categoryId, date` | Ghi giao dịch mới, **nguồn tạo gán cứng là `AI_TEXT`** | đã chuyển sang `ai-tools.ts` |
+| `get_categories` | `userId` | Lấy danh mục riêng và danh mục hệ thống | đã chuyển sang `ai-tools.ts` |
+| `parse_financial_text` | `text` | Gọi chính hàm `parseText()` của brain | mã chết |
+| `analyze_invoice_image` | `imageUrl` | Gọi chính hàm `analyzeWithVision()` của brain | mã chết |
 
 ### 6.4. `src/tools/`
 
 | Hàm | Tệp | Chức năng |
 |---|---|---|
 | `parseText(text)` | `text-parser.ts` | Dựng câu lệnh từ `SYSTEM_PROMPT` + văn bản người dùng, đặt `responseMimeType: "application/json"` để Gemini buộc trả JSON, rồi `JSON.parse` kết quả thành danh sách giao dịch |
-| `processOCR(imageUrl)` | `ocr-processor.ts` | `Tesseract.recognize()` với gói ngôn ngữ `"eng+vie"`, ghi log tiến độ theo phần trăm. Không trích được chữ nào thì ném lỗi |
-| `analyzeWithVision(imageUrl, ocrText?)` | `gemini-vision.ts` | Tải ảnh về, mã hoá base64, gửi kèm văn bản OCR cho Gemini. Phân tích JSON theo **ba lớp dự phòng**: parse thẳng → gỡ rào ```` ``` ```` rồi parse → dò khối `{...}` đầu tiên bằng biểu thức chính quy |
+| `processOCR(imageUrl)` | `ocr-processor.ts` | `Tesseract.recognize()` với gói ngôn ngữ `"eng+vie"`. ⚠ **Không còn được gọi** — xem mục 3.5 |
+| `analyzeWithVision(imageUrl, ocrText?)` | `gemini-vision.ts` | Tải ảnh về, mã hoá base64, gửi cho Gemini. Tham số `ocrText` là tuỳ chọn và hiện luôn bỏ trống. Phân tích JSON theo **ba lớp dự phòng**: parse thẳng → gỡ rào ```` ``` ```` rồi parse → dò khối `{...}` đầu tiên bằng biểu thức chính quy |
 | `generatePredictions(historicalData, categories?, months=3)` | `predictor.ts` | Không có dữ liệu thì trả thông báo thay vì con số. Tự tính danh sách kỳ tương lai kèm nhãn hiển thị, rồi để Gemini sinh dự báo có mức tin cậy và diễn giải |
 | `handleChat(message, context?)` | `chat-handler.ts` | Nhét tối đa 20 giao dịch gần nhất vào câu lệnh làm ngữ cảnh, yêu cầu Gemini trả JSON gồm câu trả lời và gợi ý hành động tiếp theo. ⚠ **Mã chết** |
 
@@ -550,19 +601,26 @@ Tài liệu này chỉ nêu **tên biến**, không nêu giá trị.
 
 | Dịch vụ | Biến | Mục đích |
 |---|---|---|
-| kepiter-api | `PORT`, `NODE_ENV` | Cổng và chế độ chạy |
+| kepiter-api | `PORT`, `NODE_ENV` | Cổng và chế độ chạy — chỉ có ý nghĩa khi chạy trên máy cá nhân |
 | kepiter-api | `DATABASE_URL` | Chuỗi kết nối PostgreSQL (Supabase pooler) |
+| kepiter-api | `DB_POOL_MAX` | Số kết nối tối đa của pool. Không đặt thì mặc định là 1, phù hợp môi trường chạy không máy chủ; chạy thường trú nên đặt 10 |
 | kepiter-api | `JWT_SECRET`, `JWT_EXPIRES_IN` | Khoá ký và thời hạn token |
 | kepiter-api | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Lưu trữ ảnh |
 | kepiter-api | `GEMINI_API_KEY`, `GEMINI_MODEL` | Truy cập mô hình |
-| kepiter-api | `BRAIN_SERVICE_URL`, `BRAIN_MCP_URL`, `BRAIN_MCP_HOST` | Địa chỉ dịch vụ AI và máy chủ MCP |
-| kepiter-api | `CORS_ORIGIN` | Nguồn được phép gọi API |
+| kepiter-api | `BRAIN_SERVICE_URL` | Địa chỉ dịch vụ AI |
+| kepiter-api | `CORS_ORIGIN` | Nguồn được phép gọi API. Code chỉ nhận **một** chuỗi, không phải danh sách |
 | kepiter-brain | `PORT`, `NODE_ENV`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `DATABASE_URL`, `API_SERVICE_URL` | Cấu hình dịch vụ AI |
 | kepiter-web | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_BRAIN_URL` | Địa chỉ hai dịch vụ phía sau |
 
-**Triển khai** theo `render.yaml`: 4 web service chạy Node 20 — `kepiter-api` (4000), `kepiter-brain` (4001),
-`kepiter-mcp` (3001, cùng `rootDir` với brain), `kepiter-web`. `JWT_SECRET` do Render sinh tự động; `GEMINI_API_KEY`
-và `DATABASE_URL` đặt thủ công.
+Biến `VERCEL` do nền tảng tự đặt, mã nguồn chỉ đọc để quyết định có gọi `app.listen()` hay không.
+
+Hai biến `BRAIN_MCP_URL` và `BRAIN_MCP_HOST` của phiên bản trước **không còn được đọc ở đâu** sau khi tầng MCP bị
+gỡ; `render.yaml` còn khai báo chúng nhưng tệp này không còn được dùng để triển khai.
+
+**Triển khai:** ba dự án riêng trên cùng một kho mã, mỗi dự án đặt thư mục gốc lần lượt là `kepiter-web`,
+`kepiter-api`, `kepiter-brain`. Hai dịch vụ phía sau được nhận diện là ứng dụng Express nên không cần tệp cấu hình
+riêng. Vì `next.config.js` của `kepiter-web` gán hai biến `NEXT_PUBLIC_*` vào lúc biên dịch, mọi thay đổi giá trị
+đều phải kèm một lần dựng lại thì mới có hiệu lực.
 
 ---
 
@@ -578,13 +636,15 @@ và `DATABASE_URL` đặt thủ công.
 | **OI-06** | **Tệp `.env` nằm trong cả ba thư mục dịch vụ,** chứa chuỗi kết nối Supabase và khoá Gemini. Cần kiểm tra chưa từng bị commit; nếu đã lộ phải đổi mật khẩu cơ sở dữ liệu và cấp lại khoá | Cao |
 | **OI-07** | **`README.md` in sẵn tài khoản và mật khẩu demo** | Trung bình |
 | **OI-08** | **Vòng lặp gọi công cụ không giới hạn số vòng** trong `AIService.chat()` | Thấp |
-| **OI-09** | **Bóc tách ảnh chạy đồng bộ** — ảnh lớn có thể vượt thời gian chờ của trình duyệt | Trung bình |
+| **OI-09** | **Bóc tách ảnh chạy đồng bộ** — ảnh lớn có thể vượt thời gian chờ của hàm | Trung bình |
 | **OI-10** | **Chưa có kiểm thử tự động cho `kepiter-web`** | Thấp |
 | **OI-11** | **`ssl.rejectUnauthorized = false`** — bỏ qua xác minh chứng chỉ máy chủ cơ sở dữ liệu | Trung bình |
 | **OI-12** | **Row Level Security của Supabase không bật.** Toàn bộ việc cô lập dữ liệu dựa vào ràng buộc `userId` viết trong mã; chỉ cần một truy vấn quên điều kiện là dữ liệu lẫn giữa các tài khoản | Trung bình |
-| **OI-13** | **Ba đoạn mã chết:** endpoint `POST /api/chat` cùng hàm `handleChat()` ở brain không ai gọi; hai công cụ MCP `parse_financial_text` và `analyze_invoice_image` không được khai báo cho mô hình nên không bao giờ được gọi | Thấp |
+| **OI-13** | **Mã chết trong `kepiter-brain`:** endpoint `POST /api/chat` cùng hàm `handleChat()` không ai gọi; `mcp-server.ts` và khối MCP trong `index.ts` không còn đường gọi tới; `ocr-processor.ts` không còn được gọi. Hai gói `@modelcontextprotocol/sdk` và `tesseract.js` vẫn nằm trong `dependencies`, làm chậm bước cài đặt mà không đem lại gì | Thấp |
 | **OI-14** | **Danh mục mặc định bị nhân bản.** `seed.ts` tạo 18 danh mục toàn cục (`userId = null`), đồng thời `register()` lại tạo thêm 18 bản sao riêng cho mỗi người dùng mới. Hệ quả: `findAll()` phải khử trùng lặp trong bộ nhớ để giấu việc này; và vì bản sao thuộc sở hữu người dùng nên **người dùng sửa và xoá được cả danh mục "mặc định"** — trái với ý định thiết kế | Trung bình |
 | **OI-15** | **Chú thích lạc hậu.** `category.service.ts` còn ghi chú về hạn chế của SQLite, trong khi hệ thống đã chuyển sang PostgreSQL | Thấp |
+| **OI-16** | **Giới hạn dung lượng ảnh khai báo sai so với thực tế.** `middleware/upload.ts` cho phép 10 MB nhưng nền tảng chặn thân yêu cầu ở khoảng 4,5 MB; người dùng tải ảnh 6 MB nhận lỗi mạng khó hiểu thay vì thông báo rõ ràng. Nên hạ giới hạn trong mã và nén ảnh ở phía giao diện trước khi gửi | Trung bình |
+| **OI-17** | **`CORS_ORIGIN` chỉ nhận một nguồn.** `index.ts` truyền thẳng chuỗi vào `cors({ origin })`, nên không thể cho phép đồng thời tên miền chính và các tên miền bản xem trước | Thấp |
 
 ---
 
@@ -594,8 +654,8 @@ và `DATABASE_URL` đặt thủ công.
 |---|---|
 | Giới hạn tần suất chung | 100 lượt / 15 phút / địa chỉ |
 | Giới hạn tần suất nhóm xác thực | 20 lượt / 15 phút / địa chỉ |
-| Kích thước thân yêu cầu tối đa | 10 MB |
-| Dung lượng ảnh hoá đơn tối đa | 10 MB, mỗi lần một tệp |
+| Kích thước thân yêu cầu tối đa | 10 MB khai báo trong mã, khoảng 4,5 MB theo giới hạn nền tảng |
+| Dung lượng ảnh hoá đơn tối đa | 10 MB khai báo trong mã, mỗi lần một tệp |
 | Định dạng ảnh chấp nhận | JPEG, PNG, WebP, HEIC |
 | Thời hạn token | 7 ngày |
 | Độ dài mật khẩu tối thiểu | 8 ký tự, có chữ hoa, chữ thường, chữ số |
@@ -604,10 +664,8 @@ và `DATABASE_URL` đặt thủ công.
 | Văn bản bóc tách tối đa | 10.000 ký tự |
 | Tin nhắn chat tối đa | 5.000 ký tự |
 | Ngữ cảnh hội thoại nạp lại | 10 lượt gần nhất |
-| Giới hạn truy vấn của công cụ MCP | 50 bản ghi |
+| Số bản ghi mặc định của công cụ lấy giao dịch | 10, do mô hình truyền `limit` khác thì theo giá trị đó |
 | Dữ liệu đầu vào cho dự báo | 100 giao dịch gần nhất |
 | Số kỳ dự báo | 1 đến 12, mặc định 3 |
-| Thời gian chờ mỗi lời gọi MCP | 30 giây |
-| Số kết nối tối đa trong pool | 10 mỗi tiến trình |
-| Gói ngôn ngữ OCR | `eng+vie` |
+| Số kết nối tối đa trong pool | `DB_POOL_MAX`, mặc định 1 |
 | Số danh mục mặc định | 18 (13 chi, 5 thu) |

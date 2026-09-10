@@ -149,6 +149,13 @@ export default function ChatPage() {
             suggestedActions: ['Lưu giao dịch', 'Chỉnh sửa', 'Hủy']
           }
           setMessages(prev => [...prev, aiMsg])
+        } else {
+          // Upload/parse thất bại: báo cho người dùng thay vì im lặng.
+          setMessages(prev => [...prev, {
+            id: (Date.now() + 1).toString(),
+            role: 'ASSISTANT',
+            content: `⚠️ Không đọc được hóa đơn: ${res.message || 'lỗi không xác định'}`
+          }])
         }
       } else {
         const res = await aiAPI.chat(input, conversationId, messages)
@@ -163,8 +170,19 @@ export default function ChatPage() {
         }
         setMessages(prev => [...prev, aiMsg])
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Chat error:', error)
+      // Trước đây lỗi chỉ ghi ra console nên giao diện im lặng, người dùng
+      // tưởng trợ lý không trả lời. Nay mọi lỗi đều hiện thành một tin nhắn.
+      const detail =
+        error?.response?.data?.message ||
+        error?.message ||
+        'không kết nối được máy chủ'
+      setMessages(prev => [...prev, {
+        id: (Date.now() + 2).toString(),
+        role: 'ASSISTANT',
+        content: `⚠️ Đã xảy ra lỗi: ${detail}. Bạn thử lại giúp nhé.`
+      }])
     } finally {
       setIsTyping(false)
       setSelectedFile(null)

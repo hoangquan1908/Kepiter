@@ -1,6 +1,11 @@
 import prisma from "../utils/prisma";
 import { GoogleGenerativeAI, SchemaType } from "@google/generative-ai";
 import { executeAiTool } from "./ai-tools";
+import {
+  analyzeWithVision,
+  parseFinancialText,
+  generatePredictionData,
+} from "./ai-vision";
 import dotenv from "dotenv";
 
 dotenv.config();
@@ -151,54 +156,88 @@ Cực kỳ quan trọng:
     }));
   }
 
-  static async parseText(userId: string, text: string): Promise<BrainResponse> {
-    const brainUrl = process.env.BRAIN_SERVICE_URL || "http://localhost:4001";
+  /**
+   * Đọc một đoạn văn bản tự do thành danh sách giao dịch.
+   *
+   * Trước đây gọi sang dịch vụ kepiter-brain qua BRAIN_SERVICE_URL; nay công cụ
+   * chạy ngay trong tiến trình này nên không còn phụ thuộc dịch vụ ngoài.
+   */
+  static async parseText(_userId: string, text: string): Promise<BrainResponse> {
     try {
-      const response = await fetch(`${brainUrl}/api/parse-text`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId, text }),
-      });
-      const result = await response.json();
-      return result as BrainResponse;
+      const result = await parseFinancialText(text);
+      return { success: true, data: result };
     } catch (error) {
-      return { success: false, error: "Brain service offline" };
+      console.error("Text parsing error:", error);
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : "Text parsing failed",
+      };
     }
   }
 
-  static async parseImage(userId: string, imageUrl: string, invoiceId: string): Promise<BrainResponse> {
-    const brainUrl = process.env.BRAIN_SERVICE_URL || "http://localhost:4001";
+  /**
+   * Đọc ảnh hoá đơn bằng Gemini Vision.
+   */
+  static async parseImage(
+    _userId: string,
+    imageUrl: string,
+    invoiceId: string
+  ): Promise<BrainResponse> {
     try {
-      const response = await fetch(`${brainUrl}/api/parse-image`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId, imageUrl, invoiceId }),
-      });
-      const result = await response.json();
-      return result as BrainResponse;
+      const visionResult = await analyzeWithVision(imageUrl);
+      return {
+        success: true,
+        data: {
+          invoiceId,
+          extractedText: visionResult.extractedText,
+          parsedData: visionResult.parsedData,
+        },
+      };
     } catch (error) {
-      return { success: false, error: "Brain service offline" };
+      console.error("Image parsing error:", error);
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : "Image parsing failed",
+      };
     }
   }
 
-  static async generatePredictions(userId: string, categories?: string[], months = 3): Promise<BrainResponse> {
-    const brainUrl = process.env.BRAIN_SERVICE_URL || "http://localhost:4001";
+  /**
+   * Dự báo chi tiêu dựa trên lịch sử giao dịch gần nhất.
+   */
+  static async generatePredictions(
+    userId: string,
+    categories?: string[],
+    months = 3
+  ): Promise<BrainResponse> {
     try {
       const transactions = await prisma.transaction.findMany({
-          where: { userId },
-          include: { category: true },
-          take: 100
+        where: { userId },
+        include: { category: true },
+        orderBy: { date: "desc" },
+        take: 100,
       });
-      
-      const response = await fetch(`${brainUrl}/api/predict`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ userId, categories, months, historicalData: transactions })
-      });
-      const result = await response.json();
-      return result as BrainResponse;
+
+      // Rút gọn về đúng bốn trường mô hình cần, tránh đẩy cả bản ghi vào ngữ cảnh.
+      const historicalData = transactions.map((t: any) => ({
+        type: t.type,
+        amount: t.amount,
+        category: t.category?.name || "Other Expense",
+        date: t.date.toISOString().split("T")[0],
+      }));
+
+      const result = await generatePredictionData(
+        historicalData,
+        categories,
+        months
+      );
+      return { success: true, data: result };
     } catch (error) {
-      return { success: false, error: "Prediction service offline" };
+      console.error("Prediction error:", error);
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : "Prediction failed",
+      };
     }
   }
 
